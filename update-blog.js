@@ -1,13 +1,28 @@
-// Rebuilds posts.json from Dr. Anbar's Psychology Today blog, Understanding Hypnosis, so new posts show on his site.
+// Rebuilds posts.json from Dr. Anbar's two blogs, so new posts show on his site: his Psychology Today blog
+// (Understanding Hypnosis) first, then his own blog on dranbar.com. Each post says which one it came from.
 // It runs on a schedule in the public repository (see .github/workflows/update-blog.yml) and can be run here too.
 // It needs nothing installed besides Node 18 or newer.
 // Run with: node update-blog.js
 const fs = require('fs');
 const path = require('path');
 
-const RSS_URL = 'https://www.psychologytoday.com/us/blog/understanding-hypnosis/feed';
 const OUT = path.join(__dirname, 'posts.json');
-const POST_LINK = /^https:\/\/www\.psychologytoday\.com\/[a-z]+\/blog\/understanding-hypnosis\/\d{6}\/[a-z0-9-]+$/;
+// In the order they show on the page.
+const SOURCES = [
+  {
+    source: 'psychology-today',
+    label: 'Psychology Today',
+    rss: 'https://www.psychologytoday.com/us/blog/understanding-hypnosis/feed',
+    link: /^https:\/\/www\.psychologytoday\.com\/[a-z]+\/blog\/understanding-hypnosis\/\d{6}\/[a-z0-9-]+$/
+  },
+  {
+    source: 'blog',
+    label: 'Blog',
+    rss: 'https://www.dranbar.com/blog?format=rss',
+    link: /^https:\/\/www\.dranbar\.com\/blog\/[A-Za-z0-9-]+$/
+  }
+];
+const SUMMARY_LENGTH = 220;
 
 function decode(text) {
   return text
@@ -44,15 +59,25 @@ function feedImage(item) {
   return m ? decode(m[1]) : '';
 }
 
-function post(item) {
+// The blog on dranbar.com puts the whole post in the feed, so only its opening is kept, cut at a word.
+function shorten(text) {
+  if (text.length <= SUMMARY_LENGTH) return text;
+  return text.slice(0, SUMMARY_LENGTH).replace(/\s+\S*$/, '').replace(/[\s,;:.]+$/, '') + '…';
+}
+
+function post(item, from) {
   const published = new Date(field(item, 'pubDate'));
+  // Pictures, captions, and headings are left out, so the summary starts with the post's first words.
+  const description = field(item, 'description').replace(/<(figure|h[1-6])[\s>][\s\S]*?<\/\1>/gi, ' ');
   return {
     id: field(item, 'guid') || field(item, 'link'),
     title: plain(field(item, 'title')),
     link: field(item, 'link').split('?')[0],
     date: isNaN(published) ? '' : californiaDate(published),
-    summary: plain(field(item, 'description')),
-    image: feedImage(item)
+    summary: shorten(plain(description)),
+    image: feedImage(item),
+    source: from.source,
+    sourceLabel: from.label
   };
 }
 
@@ -79,27 +104,50 @@ async function addImages(posts) {
   }
 }
 
+// The posts in one blog's feed. A feed that fails or looks broken gives null, and that blog's saved posts stay.
+async function readFeed(from) {
+  try {
+    const fresh = (await getText(from.rss)).match(/<item>[\s\S]*?<\/item>/g) || [];
+    const posts = fresh.map(function (item) { return post(item, from); });
+    if (!posts.length) throw new Error('no posts found');
+    const broken = posts.filter(function (p) { return !p.title || !p.date || !from.link.test(p.link); });
+    if (broken.length) throw new Error(broken.length + ' posts are missing a title, date, or link; first: ' + JSON.stringify(broken[0]));
+    console.log(from.label + ': ' + posts.length + ' posts in the feed');
+    return posts;
+  } catch (err) {
+    console.log((process.env.GITHUB_ACTIONS ? '::warning::' : 'Warning: ') + from.label + ' feed skipped, keeping its saved posts: ' + err.message);
+    return null;
+  }
+}
+
+function newestFirst(a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }
+
 async function main() {
-  const xml = await getText(RSS_URL);
-  const fresh = (xml.match(/<item>[\s\S]*?<\/item>/g) || []).map(post);
-
-  // A broken or half-loaded feed must never replace good data.
-  if (!fresh.length) throw new Error('No posts found in the Psychology Today feed');
-  const broken = fresh.filter(function (p) { return !p.title || !p.date || !POST_LINK.test(p.link); });
-  if (broken.length) throw new Error(broken.length + ' posts are missing a title, date, or Psychology Today link; first: ' + JSON.stringify(broken[0]));
-
   let old = null;
   try { old = JSON.parse(fs.readFileSync(OUT, 'utf8')); } catch (err) { /* first run: nothing to compare with */ }
+  // Posts saved before the source was recorded all came from Psychology Today.
+  const oldPosts = (old ? old.posts : []).map(function (p) {
+    return p.source ? p : Object.assign({}, p, { source: SOURCES[0].source, sourceLabel: SOURCES[0].label });
+  });
 
-  // The feed only lists the latest posts, so older ones saved on earlier runs are kept. Posts in the feed replace
+  // A feed only lists its latest posts, so older ones saved on earlier runs are kept. Posts in the feed replace
   // their saved copy, so edits to a title or summary come through; a saved picture is kept.
   const saved = {};
-  (old ? old.posts : []).forEach(function (p) { saved[p.link] = p; });
-  fresh.forEach(function (p) { if (!p.image && saved[p.link] && saved[p.link].image) p.image = saved[p.link].image; });
-  const inFeed = {};
-  fresh.forEach(function (p) { inFeed[p.link] = true; });
-  const posts = fresh.concat((old ? old.posts : []).filter(function (p) { return !inFeed[p.link]; }));
-  posts.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+  oldPosts.forEach(function (p) { saved[p.link] = p; });
+  let posts = [];
+  let read = 0;
+  for (const from of SOURCES) {
+    const fresh = await readFeed(from);
+    const mine = oldPosts.filter(function (p) { return p.source === from.source; });
+    if (!fresh) { posts = posts.concat(mine); continue; }
+    read++;
+    fresh.forEach(function (p) { if (!p.image && saved[p.link] && saved[p.link].image) p.image = saved[p.link].image; });
+    const inFeed = {};
+    fresh.forEach(function (p) { inFeed[p.link] = true; });
+    posts = posts.concat(fresh.concat(mine.filter(function (p) { return !inFeed[p.link]; })).sort(newestFirst));
+  }
+  // A broken or half-loaded feed must never replace good data.
+  if (!read) throw new Error('Neither feed could be read; posts.json left as it was');
 
   await addImages(posts);
 

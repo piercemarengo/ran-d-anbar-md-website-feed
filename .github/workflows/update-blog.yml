@@ -1,7 +1,8 @@
 # Runs in this public repository, which is where the live site loads posts.json from.
-# It rebuilds posts.json from Dr. Anbar's Psychology Today blog (Understanding Hypnosis) and saves it if anything changed.
+# It rebuilds posts.json from Dr. Anbar's Psychology Today blog (Understanding Hypnosis) and his own blog on
+# dranbar.com, and saves it if anything changed.
 # It can also be started by hand: on GitHub, open the repository's Actions tab, pick this workflow, "Run workflow".
-name: Update Psychology Today posts
+name: Update blog posts
 
 on:
   schedule:
@@ -23,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Rebuild posts.json from the Psychology Today feed
+      - name: Rebuild posts.json from both blog feeds
         run: node update-blog.js
       - name: Save it if it changed
         run: |
@@ -34,6 +35,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add posts.json
-          git commit -m "Update Psychology Today posts from the RSS feed"
+          git commit -m "Update blog posts from the RSS feeds"
           git pull --rebase
           git push
