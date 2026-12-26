@@ -95,7 +95,7 @@ function creatorsCode(url) {
 }
 
 async function getText(url) {
-  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (center-point-podcast-feed)' } });
+  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (ran-d-anbar-md-website-feed)' } });
   if (!res.ok) throw new Error(url + ' answered ' + res.status);
   return res.text();
 }

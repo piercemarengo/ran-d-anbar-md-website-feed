@@ -1,4 +1,4 @@
-# Runs in the public center-point-podcast-feed repository, which is where the live site loads episodes.json from.
+# Runs in this public repository, which is where the live site loads episodes.json from.
 # It rebuilds episodes.json from the podcast's RSS feed and saves it if anything changed.
 # It can also be started by hand: on GitHub, open the repository's Actions tab, pick this workflow, "Run workflow".
 name: Update episode data
