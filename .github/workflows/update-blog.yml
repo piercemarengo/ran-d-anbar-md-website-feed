@@ -6,9 +6,9 @@ name: Update blog posts
 
 on:
   schedule:
-    # Mondays at 12:30am in California, half an hour after the episode job so the two don't save at the same moment.
+    # Mondays at 6pm in California, so a post that went up Monday morning shows the same day.
     # The timezone adjusts for daylight saving.
-    - cron: '30 0 * * 1'
+    - cron: '0 18 * * 1'
       timezone: 'America/Los_Angeles'
   workflow_dispatch:
 
